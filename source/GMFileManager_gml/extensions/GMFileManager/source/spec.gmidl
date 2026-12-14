@@ -1,0 +1,386 @@
+[gml_api]
+module GMFileManager;
+
+// GMFileManager: files and folders outside GameMaker's sandbox, native file dialogs and the browser's file picker,
+// with one GML API on Windows, macOS, Linux, Android, iOS and HTML5.
+//
+// Locations: every function takes a "location": a normal path ("C:/Users/me/a.txt", "/home/me/a.txt"), or on
+// Android a content:// URI returned by a dialog (Storage Access Framework), or in a browser a virtual path returned
+// by the browser file picker ("/picked/3/photo.png") or under the browser's in-memory folders ("/temp/a.txt").
+// Forward slashes work everywhere. Text is UTF-8.
+//
+// Errors: functions that change something return a FileManagerError (Ok = 0, failures < 0). Functions that return
+// text return "" on failure; file_manager_last_error_code() / file_manager_last_error() then say why. Sizes and
+// byte counts are reals (files over 2 GB work); a negative value is a FileManagerError.
+//
+// Asynchronous functions (dialogs, copy_async) return a request id (> 0) or a negative FileManagerError, and ALWAYS
+// call their callback exactly once, on a later frame, also when they fail (Busy, Unsupported...). Nothing blocks
+// the game while a dialog is open, except on macOS, where the system runs its panels modally.
+// Off-platform (consoles) every call returns undefined and does nothing.
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------------------------------------------------
+
+[global, bind = typed_gml]
+enum FileManagerError : int32
+{
+    Ok = 0,
+    NotFound = -1,          // the location does not exist
+    AlreadyExists = -2,     // the target exists and overwrite is false (or mkdir on an existing file)
+    PermissionDenied = -3,  // the OS refused (Android: no access to that folder, use a dialog)
+    NotADirectory = -4,
+    IsADirectory = -5,
+    NotEmpty = -6,          // delete of a folder with contents without recursive = true
+    InvalidArgument = -7,   // empty location, bad buffer range, unknown enum value
+    IoError = -8,           // any other OS failure; the message has the details
+    Unsupported = -9,       // this platform cannot do it (see file_dialog_is_supported / the README table)
+    Cancelled = -10,        // the user closed the dialog (FileDialogResult.cancelled is true)
+    Busy = -11,             // a dialog is already open: one at a time
+    NoSpace = -12,          // the disk is full
+    BufferTooSmall = -13,   // the file does not fit in the buffer from buffer_offset
+    NoActivity = -14,       // Android: the game's Activity is not available (in the background)
+    InvalidRequest = -15    // file_manager_cancel: no such running request
+}
+
+// file_manager_get_known_folder(folder)
+[global, bind = typed_gml]
+enum FileManagerFolder : int32
+{
+    Home = 0,       // the user's home folder (iOS / Android: the app's sandbox root)
+    Documents = 1,  // the user's documents (iOS: the app's Documents, shown in the Files app when FilesAppSharing is on)
+    Downloads = 2,
+    Pictures = 3,
+    Music = 4,
+    Videos = 5,
+    Desktop = 6,    // desktop only
+    AppData = 7,    // the OS folder for application data (Windows %APPDATA%, macOS ~/Library/Application Support,
+                    // Linux ~/.local/share): make a sub-folder named after your game. Android / iOS: the app's own
+                    // private files folder.
+    Cache = 8,      // the OS cache folder (Windows %LOCALAPPDATA%, macOS ~/Library/Caches, Linux ~/.cache; on mobile
+                    // the app's cache): the OS may delete files there
+    Temp = 9,       // temporary files
+    AppExternal = 10 // the game's own folder the user can reach: Android's app folder on shared storage (no permission
+                     // needed, seen over USB), iOS Documents (seen in the Files app), desktop the same as AppData
+}
+
+// FileManagerInfo.type
+[global, bind = typed_gml]
+enum FileManagerType : int32
+{
+    None = 0,      // does not exist
+    File = 1,
+    Directory = 2,
+    Other = 3      // device, pipe, socket...
+}
+
+// file_dialog_is_supported(kind)
+[global, bind = typed_gml]
+enum FileDialogKind : int32
+{
+    Open = 0,          // file_dialog_open_file
+    OpenMultiple = 1,  // file_dialog_open_file with options.multiple = true
+    Save = 2,          // file_dialog_save_file (returns a location to write later; not on iOS / HTML5)
+    Folder = 3,        // file_dialog_pick_folder (not on HTML5)
+    SaveBuffer = 4,    // file_dialog_save_buffer (everywhere: a download in the browser)
+    Export = 5         // file_dialog_export_file (everywhere)
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Structs
+// ---------------------------------------------------------------------------------------------------------------------
+
+// file_manager_get_info(location), file_manager_list(location)
+[global]
+class `[[FileManagerInfo]]` prototype Object
+{
+    // FileManagerError: Ok, or why the info is empty (NotFound, PermissionDenied...)
+    [field] property error : int32 { get; set; }
+    [field] property exists : bool { get; set; }
+    // FileManagerType
+    [field] property type : int32 { get; set; }
+    [field] property is_directory : bool { get; set; }
+    // The display name: "photo.png" (for a content:// URI, the name the provider shows)
+    [field] property name : string { get; set; }
+    // The location to pass back to other functions (a path, or a content:// URI on Android)
+    [field] property location : string { get; set; }
+    // Bytes (0 for folders)
+    [field] property size : real { get; set; }
+    // Last change, Unix time in seconds (0 when unknown)
+    [field] property modified : real { get; set; }
+    // Hidden by the OS (a name starting with "." on macOS / Linux / Android, the hidden attribute on Windows)
+    [field] property is_hidden : bool { get; set; }
+    // The game can not write to it
+    [field] property is_readonly : bool { get; set; }
+    [field] property is_symlink : bool { get; set; }
+    // MIME type when the platform knows it (Android content:// URIs, browser files), else ""
+    [field] property mime : string { get; set; }
+}
+
+// Options for every dialog. Every field is optional: pass {} or undefined for the defaults.
+[global]
+class `[[FileDialogOptions]]` prototype Object
+{
+    // Window title (desktop; ignored where the OS shows its own)
+    [field, type_hint = `string?`]
+    property title : gmval { get; set; }
+    // GameMaker's get_open_filename format: "Images|*.png;*.jpg|Text files|*.txt|All files|*.*"
+    // Android and browsers turn the extensions into MIME types / accept lists.
+    [field, type_hint = `string?`]
+    property filters : gmval { get; set; }
+    // The folder the dialog starts in (desktop and Android tree URIs; a hint only)
+    [field, type_hint = `string?`]
+    property default_path : gmval { get; set; }
+    // The suggested file name for save / export dialogs: "save.dat"
+    [field, type_hint = `string?`]
+    property default_name : gmval { get; set; }
+    // file_dialog_open_file: let the user pick several files
+    [field, type_hint = `bool?`]
+    property multiple : gmval { get; set; }
+    // Android: keep access to picked content:// URIs and folders after a restart (takePersistableUriPermission).
+    // iOS: keep picked folders as security-scoped bookmarks. Default true.
+    [field, type_hint = `bool?`]
+    property persist : gmval { get; set; }
+}
+
+// The only argument of every dialog callback
+[global]
+class `[[FileDialogResult]]` prototype Object
+{
+    // The id the dialog function returned
+    [field] property request : int32 { get; set; }
+    // true when the user picked something and everything worked
+    [field] property success : bool { get; set; }
+    // true when the user closed the dialog without picking (error is Cancelled)
+    [field] property cancelled : bool { get; set; }
+    // FileManagerError
+    [field] property error : int32 { get; set; }
+    [field] property message : string { get; set; }
+    // FileDialogKind of the call
+    [field] property kind : int32 { get; set; }
+    // The picked locations: paths, Android content:// URIs, or browser virtual paths
+    [field, type_hint = `string[]`]
+    property locations : gmval { get; set; }
+    // The display names of the picked items, same order
+    [field, type_hint = `string[]`]
+    property names : gmval { get; set; }
+    // The first location, or ""
+    [field] property location : string { get; set; }
+}
+
+// The only argument of file_manager_copy_async's callback
+[global]
+class `[[FileManagerResult]]` prototype Object
+{
+    [field] property request : int32 { get; set; }
+    [field] property success : bool { get; set; }
+    // FileManagerError
+    [field] property error : int32 { get; set; }
+    [field] property message : string { get; set; }
+    // Bytes copied
+    [field] property bytes : real { get; set; }
+}
+
+// The only argument of file_manager_list's callback
+[global]
+class `[[FileManagerListResult]]` prototype Object
+{
+    [field] property request : int32 { get; set; }
+    [field] property success : bool { get; set; }
+    // FileManagerError
+    [field] property error : int32 { get; set; }
+    [field] property message : string { get; set; }
+    // The folder that was listed
+    [field] property location : string { get; set; }
+    [field, type_hint = `FileManagerInfo[]`]
+    property entries : gmval { get; set; }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Library
+// ---------------------------------------------------------------------------------------------------------------------
+
+// "GMFileManager 1.0.0 (windows)" (the platform name tells which backend answered)
+[global]
+function file_manager_get_version() : string;
+
+// The FileManagerError of the last call that failed or succeeded (each call resets it)
+[global]
+function file_manager_last_error_code() : int32;
+
+// The last call's error in words ("" after a success)
+[global]
+function file_manager_last_error() : string;
+
+// Cancels pending dialogs and copies (their callbacks are called with Cancelled) and frees everything; also runs by
+// itself when the game ends.
+[global, finish_fn]
+function file_manager_shutdown() : unit;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Folders and information
+// ---------------------------------------------------------------------------------------------------------------------
+
+// The path of a well-known folder (FileManagerFolder), with a trailing "/". "" when the platform has none
+// (file_manager_last_error_code() is then Unsupported).
+[global]
+function file_manager_get_known_folder(folder : int32) : string;
+
+// true when the location exists (file or folder)
+[global]
+function file_manager_exists(location : string) : bool;
+
+// true when the location is an existing folder
+[global]
+function file_manager_is_directory(location : string) : bool;
+
+// The size of a file in bytes, or a negative FileManagerError
+[global]
+function file_manager_get_size(location : string) : real;
+
+// Everything about one location. Always a struct: check .exists / .error.
+[global, bind = typed_gml, type_hint = `FileManagerInfo`]
+function file_manager_get_info(location : string) : gmval;
+
+// Lists a folder (not recursive; "." and ".." left out) on a worker thread and calls
+// callback(FileManagerListResult) with every entry, in the order the OS gives (sort in GML). Returns the request id
+// (> 0) or a negative FileManagerError (the callback still comes, with that error). Large folders and slow providers
+// (Android content://, network drives) never block the game.
+[global]
+function file_manager_list(location : string, callback : func) : int32;
+
+// The location of the item `name` inside the folder `location`. For paths this only joins them (the item need not
+// exist). For Android tree URIs it looks the child up: "" when there is none.
+[global]
+function file_manager_child(location : string, name : string) : string;
+
+// The parent folder of a path, with a trailing "/" ("" for a root, and for content:// URIs and browser files)
+[global]
+function file_manager_parent(location : string) : string;
+
+// Free bytes on the volume that holds the location, or a negative FileManagerError
+[global]
+function file_manager_get_free_space(location : string) : real;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Changing files and folders
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Creates a folder; recursive also creates the missing parents. Ok when it already exists as a folder.
+// Paths only: inside an Android tree URI use file_manager_create_directory_in(parent, name).
+[global]
+function file_manager_create_directory(location : string, recursive : bool) : int32;
+
+// Creates (or finds) the folder `name` inside `parent` and returns its location ("" on failure). Works with paths
+// and Android tree URIs alike.
+[global]
+function file_manager_create_directory_in(parent : string, name : string) : string;
+
+// Creates an empty file `name` inside `parent` (or finds the existing one) and returns its location ("" on
+// failure). Works with paths and Android tree URIs alike; `mime` is used by Android ("" = guess from the name).
+[global]
+function file_manager_create_file_in(parent : string, name : string, mime : string) : string;
+
+// Deletes a file, or a folder (recursive = true deletes its contents too; false fails with NotEmpty).
+[global]
+function file_manager_delete(location : string, recursive : bool) : int32;
+
+// Copies a file (or a folder with everything in it). overwrite = false fails with AlreadyExists.
+// `destination` is a full location, not a folder to copy into (file_manager_child() makes one).
+[global]
+function file_manager_copy(source : string, destination : string, overwrite : bool) : int32;
+
+// Moves or renames a file or folder (a copy + delete across volumes). overwrite = false fails with AlreadyExists.
+[global]
+function file_manager_move(source : string, destination : string, overwrite : bool) : int32;
+
+// Copies on a worker thread and calls callback(FileManagerResult) when done. Returns the request id (> 0) or a
+// negative FileManagerError (then the callback still comes, with that error).
+[global]
+function file_manager_copy_async(source : string, destination : string, overwrite : bool, callback : func) : int32;
+
+// Cancels a running file_manager_copy_async or file_manager_list (its callback gets Cancelled; a half-written copy is
+// deleted). Dialogs can't be cancelled from code.
+[global]
+function file_manager_cancel(request : int32) : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Reading and writing
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Reads `size` bytes from `file_offset` of a file into `buffer` at `buffer_offset` (size -1 = to the end of the file).
+// Returns the bytes read (fewer at the end of the file) or a negative FileManagerError (BufferTooSmall when they
+// don't fit: GameMaker can't grow a buffer from an extension, so make it file_manager_get_size() bytes first).
+// The extension writes through the buffer's memory: call buffer_set_used_size(buffer, buffer_offset + result)
+// before buffer_copy / buffer_save / audio functions that look at the used size.
+[global]
+function file_manager_read(location : string, [type_hint = buffer] buffer, buffer_offset : real, file_offset : real, size : real) : real;
+
+// Writes `size` bytes of `buffer` from `buffer_offset` to a file (creating it), replacing it or appending to it.
+// Returns the bytes written or a negative FileManagerError.
+[global]
+function file_manager_write(location : string, [type_hint = buffer] buffer, buffer_offset : real, size : real, append : bool) : real;
+
+// The whole file as text (UTF-8; a UTF-8 BOM is dropped). "" on error (see file_manager_last_error_code()).
+[global]
+function file_manager_read_text(location : string) : string;
+
+// Writes text (UTF-8, no BOM), replacing the file or appending to it.
+[global]
+function file_manager_write_text(location : string, text : string, append : bool) : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Kept access (Android Storage Access Framework, iOS security-scoped bookmarks)
+// ---------------------------------------------------------------------------------------------------------------------
+
+// How many locations the game kept access to with FileDialogOptions.persist: content:// URIs (Android) or folder
+// paths (iOS). They stay usable after a restart. 0 elsewhere.
+[global]
+function file_manager_persisted_count() : int32;
+
+// The kept location number `index` (0 .. count - 1), or ""
+[global]
+function file_manager_persisted_get(index : int32) : string;
+
+// Gives up kept access to a location (Ok, or NotFound when it was not kept).
+[global]
+function file_manager_persisted_release(location : string) : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Dialogs. One at a time: a second call while one is open returns Busy (and calls its callback with Busy).
+// The callback gets a FileDialogResult. A cancelled dialog is success = false, cancelled = true, error = Cancelled.
+// ---------------------------------------------------------------------------------------------------------------------
+
+// true when this platform has the dialog (FileDialogKind)
+[global]
+function file_dialog_is_supported(kind : int32) : bool;
+
+// true while a dialog is open
+[global]
+function file_dialog_is_open() : bool;
+
+// Lets the user pick one file (or several with options.multiple). Browser: the files are read into memory and
+// get virtual locations ("/picked/<request>/<name>") that file_manager_read / get_info / list understand.
+[global]
+function file_dialog_open_file([type_hint = `FileDialogOptions?`] options : gmval, callback : func) : int32;
+
+// Lets the user choose where to save; returns that location (the file is not created: write it with
+// file_manager_write). Android: a content:// URI (the provider creates an empty document). Unsupported on iOS and
+// in browsers: use file_dialog_save_buffer / file_dialog_export_file there.
+[global]
+function file_dialog_save_file([type_hint = `FileDialogOptions?`] options : gmval, callback : func) : int32;
+
+// Lets the user pick a folder. Android: a tree URI (list it, create files in it with file_manager_create_file_in).
+// iOS: a security-scoped folder. Unsupported in browsers.
+[global]
+function file_dialog_pick_folder([type_hint = `FileDialogOptions?`] options : gmval, callback : func) : int32;
+
+// Saves bytes of a buffer where the user chooses (the bytes are copied when you call it: the buffer can be freed
+// at once). Desktop / Android: a save dialog, then the write. iOS: the share-to-Files export sheet. Browser: a
+// download (or the browser's save picker where it has one). result.location is where it went ("" in browsers).
+[global]
+function file_dialog_save_buffer([type_hint = buffer] buffer, offset : real, size : real, [type_hint = `FileDialogOptions?`] options : gmval, callback : func) : int32;
+
+// Like file_dialog_save_buffer with the contents of an existing file (any location the game can read).
+[global]
+function file_dialog_export_file(source : string, [type_hint = `FileDialogOptions?`] options : gmval, callback : func) : int32;

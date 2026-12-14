@@ -1,0 +1,10 @@
+{
+  "$GMScript":"v1",
+  "%Name":"GMFileManager_API",
+  "isCompatibility":false,
+  "isDnD":false,
+  "name":"GMFileManager_API",
+  "parent":{"name":"GMFileManager","path":"folders/GMFileManager.yy",},
+  "resourceType":"GMScript",
+  "resourceVersion":"2.0",
+}
