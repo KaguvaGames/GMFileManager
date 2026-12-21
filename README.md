@@ -216,6 +216,11 @@ each platform, with the demo's **Dialogs** page:
 - extgen's HTML5 support has two gaps the JS file works around without touching generated code (see the comments at
   the top of `GMFileManager.js`): the callback dispatcher's handler and the callback handles.
 
+## Support
+
+GMFileManager is free, also in games that you sell (see the licence). If it helps your game, you can support Kaguva Games
+on Ko-fi: https://ko-fi.com/kaguva. Tips pay for new extensions and test devices. They are never required.
+
 ## Licence
 
 GMFileManager: free to use, also in games you sell. Your game's credits must say "Uses GMFileManager by Kaguva Games". See [LICENSE](LICENSE).
