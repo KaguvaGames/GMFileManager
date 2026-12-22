@@ -22,15 +22,15 @@ Desktop dialogs use [nativefiledialog-extended](https://github.com/btzy/nativefi
 `source/.../third_party/nfd/LICENSE`): IFileDialog on Windows, NSOpenPanel / NSSavePanel on macOS, the XDG desktop
 portal over D-Bus on Linux (no GTK needed).
 
-## Status (2026-12-12)
+## Status (2026-12-22)
 
 | Platform | Built | Autotest |
 |---|---|---|
 | Windows x64 | yes (VS 2022, /W4, no warnings) | **124 / 124 pass**; with real dialogs driven by a key-pressing helper **137 / 137 pass** |
 | macOS universal (arm64 + x86_64, 11.0+) | yes | **124 / 124 pass** (dialogs not automated: see the human checklist) |
 | HTML5 (browser) | yes (`GMFileManager.js`) | **128 / 128 pass** in headless Edge (file picker / download need a person) |
-| iOS (xcframework: arm64, simulator arm64 + x86_64) | yes (`nm`: every symbol inside resolves) | not run (needs a device or simulator build) |
-| Android (Java, SAF; arm64) | yes: demo APK builds (Gradle, target 36, 16.7 MB) | **124 / 124 pass** on an Android 15 emulator (arm64); pickers not tried, no real phone yet |
+| iOS (xcframework: arm64, simulator arm64 + x86_64) | yes (`nm`: every symbol inside resolves) | **126 / 126 pass** on a real iPhone 13; pickers not tried |
+| Android (Java, SAF; arm64) | yes: demo APK builds (Gradle, target 36, 16.7 MB) | **124 / 124 pass** on an Android 15 emulator (arm64) and on a real Pixel 9 (Android 17); pickers not tried |
 | Linux x64 | yes (clang, built on Ubuntu 22.04) | **127 / 127 pass** on Ubuntu 24.04; with real GNOME dialogs driven by a key-pressing helper **140 / 140 pass** |
 
 "Autotest" is the demo's own test page (`rm_fm_tests`): every non-interactive function, error paths included, and a
