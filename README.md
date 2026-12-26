@@ -22,6 +22,20 @@ Desktop dialogs use [nativefiledialog-extended](https://github.com/btzy/nativefi
 `source/.../third_party/nfd/LICENSE`): IFileDialog on Windows, NSOpenPanel / NSSavePanel on macOS, the XDG desktop
 portal over D-Bus on Linux (no GTK needed).
 
+## When to use it
+
+**A good choice for:**
+
+- Editors and tools that open and save files anywhere, with the system's own file windows.
+- Listing, copying, moving and deleting files and whole folders outside the game's save area.
+- Letting players bring in or export a file on phones and in browsers with the same functions.
+
+**Better with something else:**
+
+- Normal saves and settings: buffer_save, buffer_load and the ini functions already work in the game's save area.
+- Asking for one file on Windows or a Mac: get_open_filename and get_save_filename are built in.
+- Phone games that depend on the file picker: on phones and Macs the pickers were not tried by a person yet.
+
 ## Status (2026-12-22)
 
 | Platform | Built | Autotest |
