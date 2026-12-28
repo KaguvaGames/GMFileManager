@@ -185,7 +185,7 @@ through the system pickers.
   `cmake --preset linux-clang-x64-release` then `cmake --build --preset linux-clang-x64-release` (needs clang, ninja and
   `libdbus-1-dev`; build on Ubuntu 22.04 so the library also loads there). `tools/linux/fm_dialog_helper.py` presses the
   keys in the real dialogs when the demo runs with `GMFM_AUTOTEST=1 GMFM_DIALOG_TEST=1` (X11 session).
-- HTML5: GameNetworkingSockets' `tools/html5_check` (Igor `-- HTML5 zip`, headless Edge).
+- HTML5: Igor `-- HTML5 zip`, then headless Edge.
 
 ## What a human must check
 
