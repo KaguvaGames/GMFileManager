@@ -232,10 +232,10 @@ each platform, with the demo's **Dialogs** page:
 
 ## Support
 
-GMFileManager is free, also in games that you sell (see the licence). If it helps your game, you can support Kaguva Games
+GMFileManager is free, also in games that you sell (see the licence). If it helps your game, you can support Kaguva
 on Ko-fi: https://ko-fi.com/kaguva. Tips pay for new extensions and test devices. They are never required.
 
 ## Licence
 
-GMFileManager: free to use, also in games you sell. Your game's credits must say "Uses GMFileManager by Kaguva Games". See [LICENSE](LICENSE).
+GMFileManager: free to use, also in games you sell. Your game's credits must say "Uses GMFileManager by Kaguva". See [LICENSE](LICENSE).
 nativefiledialog-extended: zlib licence.
